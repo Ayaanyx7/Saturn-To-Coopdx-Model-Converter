@@ -115,10 +115,10 @@
   </div>
 
   <script>
-    const PYODIDE_URL = "https://jsdelivr.net" + "/pyodide/v0.26.4/full/pyodide.js";
-    const JSZIP_URL   = "https://cloudflare.com" + "/ajax/libs/jszip/3.10.1/jszip.min.js";
-    const GH_TREE_URL = "https://github.com" + "/repos/PeachyPeachSM64/dynos-decomp/git/trees/master?recursive=1";
-    const GH_RAW_BASE = "https://githubusercontent.com" + "/PeachyPeachSM64/dynos-decomp/master/";
+    const PYODIDE_URL = "https://cdn.jsdelivr.net" + "/pyodide/v0.26.4/full/pyodide.js";
+    const JSZIP_URL   = "https://cdnjs.cloudflare.com" + "/ajax/libs/jszip/3.10.1/jszip.min.js";
+    const GH_TREE_URL = "https://api.github.com" + "/repos/PeachyPeachSM64/dynos-decomp/git/trees/master?recursive=1";
+    const GH_RAW_BASE = "https://raw.githubusercontent.com" + "/PeachyPeachSM64/dynos-decomp/master/";
 
     const COOP_PARTS = [
       { value: "NONE", label: "Keep Static (No Recolor)" },
@@ -268,11 +268,12 @@ if (path.endsWith("geo.inc.c")) geoC = decoder.decode(data);
 if (!modelC) {
 throw new Error("Decompilation finished, but no model.inc.c was found in the output.");
 }
-const geoMatch = geoC.match(/const\s+GeoLayout\s+([a-zA-Z0-9_]+)\s*[/);
+const geoMatch = geoC.match(/const\s+GeoLayout\s+([a-zA-Z0-9_]+)\s*\[/);
 if (geoMatch) {
-document.getElementById("actorName").value = geoMatch[1];
+  document.getElementById("actorName").value = geoMatch[1];
 }
-const lightRegex = /Lights1\s+([a-zA-Z0-9_]+)\s*=\sgdSPDefLights1\s\s*([^)]+)/g;
+
+const lightRegex = /Lights1\s+([a-zA-Z0-9_]+)\s*=\s*gdSPDefLights1\s*\(\s*([^)]+)\)/g;
 let match;
 while ((match = lightRegex.exec(modelC)) !== null) {
 const name = match[1];
@@ -295,39 +296,44 @@ setStatus("Decompile error: " + err.message, "error");
 function renderLightsUI() {
 lightsList.innerHTML = "";
 if (detectedLights.length === 0) {
-lightsList.innerHTML = 'No Lights1 structs found in model.inc.c. The model may use vertex colors or textures only.';
+lightsList.textContent = "No Lights1 structs found in model.inc.c.";
 return;
 }
 detectedLights.forEach((light, idx) => {
 const row = document.createElement("div");
 row.className = "mapping-row";
-const optionsHtml = COOP_PARTS.map(p =>
-'<option value="' + p.value + '"' + (p.value === light.guessedPart ? " selected" : "") + '>' + p.label + ''
-).join("");
-row.innerHTML =
-'' + light.name + '' +
-'' +
-'' + optionsHtml + '';
+const nameDiv = document.createElement("div");
+nameDiv.className = "light-name";
+nameDiv.textContent = light.name;
+const swatch = document.createElement("div");
+swatch.className = "swatch";
+swatch.style.background = light.rgb;
+const sel = document.createElement("select");
+sel.dataset.lightIdx = idx;
+COOP_PARTS.forEach(p => {
+const opt = document.createElement("option");
+opt.value = p.value; opt.textContent = p.label; opt.selected = (p.value === light.guessedPart);
+sel.appendChild(opt);
+}); row.append(nameDiv, swatch, sel);
 lightsList.appendChild(row);
 });
 }
 function patchModelC(modelC, lightMap) {
-let patched = modelC;
+let lines = modelC.split("\n");
 for (const [lightName, part] of Object.entries(lightMap)) {
 if (part === "NONE") continue;
-const pairRegex = new RegExp(
-"gsSPLight\s*\(\s*&" + lightName + "\.l\s*,\s1\s\)\s*,\sgsSPLight\s\(\s*&" + lightName + "\.a\s*,\s2\s\)",
-"g"
-);
-patched = patched.replace(pairRegex, "gsSPCopyLightsPlayerPart(" + part + ")");
-const revPairRegex = new RegExp(
-"gsSPLight\s*\(\s*&" + lightName + "\.a\s*,\s2\s\)\s*,\sgsSPLight\s\(\s*&" + lightName + "\.l\s*,\s1\s\)",
-"g"
-);
-patched = patched.replace(revPairRegex, "gsSPCopyLightsPlayerPart(" + part + ")");
+const tL = "&" + lightName + ".l, 1", tA = "&" + lightName + ".a, 2";
+for (let i = 0; i < lines.length - 1; i++) {
+if (lines[i].includes("gsSPLight") && lines[i + 1].includes("gsSPLight")) {
+if ((lines[i].includes(tL) && lines[i + 1].includes(tA)) || (lines[i].includes(tA) && lines[i + 1].includes(tL))) {
+const indent = lines[i].match(/^\s*/)[0];
+lines[i] = indent + "gsSPCopyLightsPlayerPart(" + part + "),";
+lines[i + 1] = "";
 }
-return patched;
 }
+}
+}
+return lines.join("\n");
 function generateMainLua(modName, actorFolder, geoSymbol) {
 return [
 '-- name: ' + modName,
@@ -409,3 +415,6 @@ fileInput.addEventListener("change", (e) => {
 if (e.target.files.length > 0) processBinFile(e.target.files[0]);
 });
 initRuntime();
+  </script>
+</body>
+</html>
