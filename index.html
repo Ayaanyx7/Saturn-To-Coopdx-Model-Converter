@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Saturn .bin to sm64coopdx Converter</title>
+  <script>
+    function loadScript(src) {
+      return new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = src;
+        s.onload = resolve;
+        s.onerror = () => reject(new Error("Failed to load " + src));
+        document.head.appendChild(s);
+      });
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #12141a;
+      --card: #1c1f29;
+      --border: #2e3344;
+      --text: #e6e8f0;
+      --muted: #9499ad;
+      --accent: #e52521;
+      --accent-hover: #ff3b36;
+      --success: #2ea043;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); margin: 0; padding: 2rem 1rem; display: flex; justify-content: center; }
+    .container { width: 100%; max-width: 760px; }
+    h1 { margin: 0 0 0.4rem; font-size: 1.6rem; }
+    p.subtitle { margin: 0 0 1.5rem; color: var(--muted); font-size: 0.95rem; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 1.25rem; margin-bottom: 1.25rem; }
+    .status-bar { display: flex; align-items: center; gap: 0.6rem; font-size: 0.9rem; color: var(--muted); }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #d29922; flex-shrink: 0; }
+    .dot.ready { background: var(--success); }
+    .dot.error { background: var(--accent); }
+    .dropzone {
+      border: 2px dashed var(--border); border-radius: 8px; padding: 2.25rem 1rem;
+      text-align: center; cursor: pointer; transition: border-color 0.2s, background 0.2s;
+    }
+    .dropzone:hover, .dropzone.dragover { border-color: var(--accent); background: rgba(229, 37, 33, 0.06); }
+    .dropzone.disabled { opacity: 0.5; pointer-events: none; }
+    input[type="file"] { display: none; }
+    .mapping-row {
+      display: grid; grid-template-columns: 1fr auto 180px; align-items: center; gap: 0.75rem;
+      padding: 0.6rem 0; border-bottom: 1px solid var(--border);
+    }
+    .mapping-row:last-child { border-bottom: none; }
+    .light-name { font-family: monospace; font-size: 0.9rem; word-break: break-all; }
+    .swatch { width: 22px; height: 22px; border-radius: 4px; border: 1px solid #fff3; }
+    select, input[type="text"] {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 0.45rem 0.6rem; font-size: 0.9rem; width: 100%;
+    }
+    .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
+    label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 0.3rem; }
+    button {
+      background: var(--accent); color: #fff; border: none; border-radius: 6px;
+      padding: 0.75rem 1.25rem; font-size: 1rem; font-weight: 600; cursor: pointer; width: 100%;
+    }
+    button:hover { background: var(--accent-hover); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .hidden { display: none; }
+    pre.log {
+      background: #0c0d11; color: #a5d6ff; padding: 0.75rem; border-radius: 6px;
+      font-size: 0.8rem; max-height: 150px; overflow-y: auto; margin: 0.75rem 0 0; white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Saturn <code>.bin</code> &rarr; sm64coopdx Converter</h1>
+    <p class="subtitle">Decompiles DynOS <code>.bin</code> files in-browser via Pyodide and remaps Saturn lights to Coop DX custom player palettes.</p>
+
+    <div class="card">
+      <div class="status-bar">
+        <div id="statusDot" class="dot"></div>
+        <span id="statusText">Loading Python runtime &amp; fetching dynos-decomp from GitHub...</span>
+      </div>
+      <pre id="logBox" class="log hidden"></pre>
+    </div>
+
+    <div class="card">
+      <div id="dropzone" class="dropzone disabled">
+        <strong>Click to choose a Saturn <code>.bin</code> file</strong> or drag &amp; drop it here
+        <input type="file" id="fileInput" accept=".bin" />
+      </div>
+    </div>
+
+    <div id="editorCard" class="card hidden">
+      <h3 style="margin-top:0;">1. Mod Details</h3>
+      <div class="meta-grid">
+        <div>
+          <label for="modName">Character / Mod Name</label>
+          <input type="text" id="modName" value="Custom Saturn Character" />
+        </div>
+        <div>
+          <label for="actorName">Actor Geo Name (e.g. mario_geo)</label>
+          <input type="text" id="actorName" value="mario_geo" />
+        </div>
+      </div>
+
+      <h3>2. Remap Lights to Coop DX Palette Slots</h3>
+      <p style="color:var(--muted); font-size:0.85rem; margin-top:-0.5rem;">
+        Standard Mario lights are auto-detected. Adjust any custom lights below:
+      </p>
+      <div id="lightsList"></div>
+
+      <div style="margin-top:1.25rem;">
+        <button id="exportBtn">Convert &amp; Download Coop DX Mod (.zip)</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const PYODIDE_URL = "https://jsdelivr.net" + "/pyodide/v0.26.4/full/pyodide.js";
+    const JSZIP_URL   = "https://cloudflare.com" + "/ajax/libs/jszip/3.10.1/jszip.min.js";
+    const GH_TREE_URL = "https://github.com" + "/repos/PeachyPeachSM64/dynos-decomp/git/trees/master?recursive=1";
+    const GH_RAW_BASE = "https://githubusercontent.com" + "/PeachyPeachSM64/dynos-decomp/master/";
+
+    const COOP_PARTS = [
+      { value: "NONE", label: "Keep Static (No Recolor)" },
+      { value: "CAP", label: "Cap / Hat" },
+      { value: "SHIRT", label: "Shirt" },
+      { value: "PANTS", label: "Pants / Overalls" },
+      { value: "GLOVES", label: "Gloves" },
+      { value: "SHOES", label: "Shoes" },
+      { value: "HAIR", label: "Hair" },
+      { value: "SKIN", label: "Skin" },
+      { value: "EMBLEM", label: "Cap Emblem" },
+      { value: "METAL", label: "Metal" }
+    ];
+
+    let pyodide = null;
+    let extractedFiles = {};
+    let detectedLights = [];
+    let baseFileName = "mario";
+
+    const statusDot = document.getElementById("statusDot");
+    const statusText = document.getElementById("statusText");
+    const logBox = document.getElementById("logBox");
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+    const editorCard = document.getElementById("editorCard");
+    const lightsList = document.getElementById("lightsList");
+    const exportBtn = document.getElementById("exportBtn");
+
+    function log(msg) {
+      logBox.classList.remove("hidden");
+      logBox.textContent += msg + "\n";
+      logBox.scrollTop = logBox.scrollHeight;
+    }
+
+    function setStatus(text, state = "loading") {
+      statusText.textContent = text;
+      statusDot.className = "dot " + (state === "ready" ? "ready" : state === "error" ? "error" : "");
+    }
+
+    async function initRuntime() {
+      try {
+        await Promise.all([loadScript(PYODIDE_URL), loadScript(JSZIP_URL)]);
+
+        pyodide = await loadPyodide({
+          stdout: (t) => log(t),
+          stderr: (t) => log("[py] " + t)
+        });
+
+        setStatus("Fetching dynos-decomp source tree from GitHub...");
+        const treeRes = await fetch(GH_TREE_URL);
+        if (!treeRes.ok) throw new Error("GitHub API error: " + treeRes.status);
+        const treeData = await treeRes.json();
+
+        const pyFiles = treeData.tree.filter(item => item.type === "blob" && item.path.endsWith(".py"));
+        pyodide.FS.mkdirTree("/work/src");
+
+        await Promise.all(pyFiles.map(async (file) => {
+          const rawUrl = GH_RAW_BASE + file.path;
+          const res = await fetch(rawUrl);
+          if (!res.ok) throw new Error("Failed to fetch " + file.path);
+          const code = await res.text();
+          const targetPath = "/work/" + file.path;
+          const dir = targetPath.substring(0, targetPath.lastIndexOf("/"));
+          pyodide.FS.mkdirTree(dir);
+          pyodide.FS.writeFile(targetPath, code);
+        }));
+
+        setStatus("Ready! Drop a Saturn .bin file below.", "ready");
+        dropzone.classList.remove("disabled");
+      } catch (err) {
+        console.error(err);
+        setStatus("Initialization failed: " + err.message, "error");
+      }
+    }
+
+    function guessPartFromLightName(name) {
+      const n = name.toLowerCase();
+      if (n.includes("cap") || n.includes("hat")) return "CAP";
+      if (n.includes("shirt")) return "SHIRT";
+      if (n.includes("pant") || n.includes("overall")) return "PANTS";
+      if (n.includes("glove") || n.includes("hand")) return "GLOVES";
+      if (n.includes("shoe") || n.includes("boot")) return "SHOES";
+      if (n.includes("hair") || n.includes("mustache") || n.includes("brow")) return "HAIR";
+      if (n.includes("skin") || n.includes("face") || n.includes("head") || n.includes("ear") || n.includes("nose")) return "SKIN";
+      if (n.includes("emblem") || n.includes("logo")) return "EMBLEM";
+      if (n.includes("metal")) return "METAL";
+      return "NONE";
+    }
+
+    function readVirtualDir(dirPath, prefix = "") {
+      const entries = pyodide.FS.readdir(dirPath).filter(e => e !== "." && e !== "..");
+      for (const entry of entries) {
+        const full = dirPath + "/" + entry;
+        const rel = prefix ? prefix + "/" + entry : entry;
+        const stat = pyodide.FS.stat(full);
+        if (pyodide.FS.isDir(stat.mode)) {
+          readVirtualDir(full, rel);
+        } else {
+          extractedFiles[rel] = pyodide.FS.readFile(full);
+        }
+      }
+    }
+
+    async function processBinFile(file) {
+      logBox.textContent = "";
+      editorCard.classList.add("hidden");
+      extractedFiles = {};
+      detectedLights = [];
+      baseFileName = file.name.replace(/\.bin$/i, "").replace(/[^a-zA-Z0-9_]/g, "_");
+      document.getElementById("modName").value = baseFileName;
+
+      setStatus("Decompiling " + file.name + "...");
+      try {
+const buf = new Uint8Array(await file.arrayBuffer());
+const prepCode = [
+"import shutil, os",
+"if os.path.exists('/work/run'):",
+"    shutil.rmtree('/work/run')",
+"os.makedirs('/work/run', exist_ok=True)"
+].join("\n");
+await pyodide.runPythonAsync(prepCode);
+const binPath = "/work/run/" + baseFileName + ".bin";
+pyodide.FS.writeFile(binPath, buf);
+const runCode = [
+"import sys, os, importlib.util",
+"os.chdir('/work/run')",
+"if '/work' not in sys.path:",
+"    sys.path.insert(0, '/work')",
+"spec = importlib.util.spec_from_file_location('dynos_decomp', '/work/dynos-decomp.py')",
+"decomp = importlib.util.module_from_spec(spec)",
+"spec.loader.exec_module(decomp)",
+"try:",
+"    decomp.main(['dynos-decomp.py', '-d', '" + binPath + "'])",
+"except SystemExit:",
+"    pass"
+].join("\n");
+await pyodide.runPythonAsync(runCode);
+pyodide.FS.unlink(binPath);
+readVirtualDir("/work/run");
+const decoder = new TextDecoder("utf-8");
+let modelC = "";
+let geoC = "";
+for (const [path, data] of Object.entries(extractedFiles)) {
+if (path.endsWith("model.inc.c")) modelC = decoder.decode(data);
+if (path.endsWith("geo.inc.c")) geoC = decoder.decode(data);
+}
+if (!modelC) {
+throw new Error("Decompilation finished, but no model.inc.c was found in the output.");
+}
+const geoMatch = geoC.match(/const\s+GeoLayout\s+([a-zA-Z0-9_]+)\s*[/);
+if (geoMatch) {
+document.getElementById("actorName").value = geoMatch[1];
+}
+const lightRegex = /Lights1\s+([a-zA-Z0-9_]+)\s*=\sgdSPDefLights1\s\s*([^)]+)/g;
+let match;
+while ((match = lightRegex.exec(modelC)) !== null) {
+const name = match[1];
+const nums = match[2].split(",").map(s => parseInt(s.trim(), 10));
+const rgb = nums.length >= 6 ? "rgb(" + nums[3] + ", " + nums[4] + ", " + nums[5] + ")" : "#888";
+detectedLights.push({
+name,
+rgb,
+guessedPart: guessPartFromLightName(name)
+});
+}
+renderLightsUI();
+editorCard.classList.remove("hidden");
+setStatus("Decompiled " + file.name + "! Found " + detectedLights.length + " light definitions.", "ready");
+} catch (err) {
+console.error(err);
+setStatus("Decompile error: " + err.message, "error");
+}
+}
+function renderLightsUI() {
+lightsList.innerHTML = "";
+if (detectedLights.length === 0) {
+lightsList.innerHTML = 'No Lights1 structs found in model.inc.c. The model may use vertex colors or textures only.';
+return;
+}
+detectedLights.forEach((light, idx) => {
+const row = document.createElement("div");
+row.className = "mapping-row";
+const optionsHtml = COOP_PARTS.map(p =>
+'<option value="' + p.value + '"' + (p.value === light.guessedPart ? " selected" : "") + '>' + p.label + ''
+).join("");
+row.innerHTML =
+'' + light.name + '' +
+'' +
+'' + optionsHtml + '';
+lightsList.appendChild(row);
+});
+}
+function patchModelC(modelC, lightMap) {
+let patched = modelC;
+for (const [lightName, part] of Object.entries(lightMap)) {
+if (part === "NONE") continue;
+const pairRegex = new RegExp(
+"gsSPLight\s*\(\s*&" + lightName + "\.l\s*,\s1\s\)\s*,\sgsSPLight\s\(\s*&" + lightName + "\.a\s*,\s2\s\)",
+"g"
+);
+patched = patched.replace(pairRegex, "gsSPCopyLightsPlayerPart(" + part + ")");
+const revPairRegex = new RegExp(
+"gsSPLight\s*\(\s*&" + lightName + "\.a\s*,\s2\s\)\s*,\sgsSPLight\s\(\s*&" + lightName + "\.l\s*,\s1\s\)",
+"g"
+);
+patched = patched.replace(revPairRegex, "gsSPCopyLightsPlayerPart(" + part + ")");
+}
+return patched;
+}
+function generateMainLua(modName, actorFolder, geoSymbol) {
+return [
+'-- name: ' + modName,
+'-- description: Converted from Saturn .bin to sm64coopdx',
+'',
+'local E_MODEL_CUSTOM = smlua_model_util_get_id("' + geoSymbol + '")',
+'',
+'local PALETTE_DEFAULT = {',
+'    [PANTS]  = "0000ff",',
+'    [SHIRT]  = "ff0000",',
+'    [GLOVES] = "ffffff",',
+'    [SHOES]  = "721c0e",',
+'    [HAIR]   = "730600",',
+'    [SKIN]   = "fec179",',
+'    [CAP]    = "ff0000",',
+'    [EMBLEM] = "ff0000",',
+'}',
+'',
+'if _G.charSelectExists then',
+'    local CT_CUSTOM = _G.charSelect.character_add(',
+'        "' + modName + '",',
+'        {"Ported from Saturn"},',
+'        "Saturn Converter",',
+'        {r = 255, g = 50, b = 50},',
+'        E_MODEL_CUSTOM,',
+'        CT_MARIO,',
+'        nil',
+'    )',
+'    _G.charSelect.character_add_palette_preset(E_MODEL_CUSTOM, PALETTE_DEFAULT)',
+'else',
+'    hook_event(HOOK_ON_PLAYER_CONNECTED, function(m)',
+'        if m.playerIndex == 0 then',
+'            obj_set_model_extended(m.marioObj, E_MODEL_CUSTOM)',
+'        end',
+'    end)',
+'end',
+''
+].join('\n');
+}
+exportBtn.addEventListener("click", async () => {
+const modName = document.getElementById("modName").value.trim() || baseFileName;
+const geoSymbol = document.getElementById("actorName").value.trim() || "mario_geo";
+const safeFolder = modName.toLowerCase().replace(/[^a-z0-9_]/g, "_");
+const lightMap = {};
+document.querySelectorAll("#lightsList select").forEach(sel => {
+const idx = parseInt(sel.dataset.lightIdx, 10);
+lightMap[detectedLights[idx].name] = sel.value;
+});
+const zip = new JSZip();
+const decoder = new TextDecoder("utf-8");
+for (const [relPath, bytes] of Object.entries(extractedFiles)) {
+const cleanRel = relPath.includes("/") ? relPath.substring(relPath.indexOf("/") + 1) : relPath;
+const targetZipPath = safeFolder + "/actors/" + baseFileName + "/" + cleanRel;
+if (cleanRel.endsWith("model.inc.c")) {
+const originalText = decoder.decode(bytes);
+const updatedText = patchModelC(originalText, lightMap);
+zip.file(targetZipPath, updatedText);
+} else {
+zip.file(targetZipPath, bytes);
+}
+}
+zip.file(safeFolder + "/main.lua", generateMainLua(modName, baseFileName, geoSymbol));
+const blob = await zip.generateAsync({ type: "blob" });
+const a = document.createElement("a");
+a.href = URL.createObjectURL(blob);
+a.download = safeFolder + "_coopdx.zip";
+a.click();
+URL.revokeObjectURL(a.href);
+});
+dropzone.addEventListener("click", () => fileInput.click());
+dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("dragover"); });
+dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+dropzone.addEventListener("drop", (e) => {
+e.preventDefault();
+dropzone.classList.remove("dragover");
+if (e.dataTransfer.files.length > 0) processBinFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener("change", (e) => {
+if (e.target.files.length > 0) processBinFile(e.target.files[0]);
+});
+initRuntime();
