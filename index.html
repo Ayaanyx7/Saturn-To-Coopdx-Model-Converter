@@ -255,7 +255,7 @@ const runCode = [
 "decomp = importlib.util.module_from_spec(spec)",
 "spec.loader.exec_module(decomp)",
 "try:",
-"    decomp.main(['dynos-decomp.py', '-d', '" + binPath + "'])",
+"    decomp.main(['dynos-decomp.py', '-e', '" + binPath + "'])",
 "except SystemExit:",
 "    pass"
 ].join("\n");
