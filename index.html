@@ -166,7 +166,11 @@
           stdout: (t) => log(t),
           stderr: (t) => log("[py] " + t)
         });
-
+        
+        setStatus("Installing pypng dependency...");
+        await pyodide.loadPackage("micropip");
+        await pyodide.runPythonAsync("import micropip; await micropip.install('pypng')");
+        
         setStatus("Fetching dynos-decomp source tree from GitHub...");
         const treeRes = await fetch(GH_TREE_URL);
         if (!treeRes.ok) throw new Error("GitHub API error: " + treeRes.status);
