@@ -414,7 +414,7 @@ lightMap[detectedLights[idx].name] = sel.value;
 const zip = new JSZip();
 const decoder = new TextDecoder("utf-8");
 const uniqueGeo = (geoSymbol === "mario_geo") ? (safeFolder + "_geo") : geoSymbol;
-const actorDir = safeFolder + "/actors/" + safeFolder + "/";
+const actorDir = safeFolder + "/actors/mario/";
 
 for (const [relPath, bytes] of Object.entries(extractedFiles)) {
   if (relPath.endsWith(".bin") || relPath.endsWith(".raw")) continue;
@@ -425,7 +425,7 @@ for (const [relPath, bytes] of Object.entries(extractedFiles)) {
     const originalText = decoder.decode(bytes);
     zip.file(targetZipPath, patchModelC(originalText, lightMap));
   } else if (cleanRel.endsWith("geo.inc.c")) {
-    const geoText = decoder.decode(bytes).replaceAll(geoSymbol, uniqueGeo);
+    const geoText = patchGeoC(decoder.decode(bytes), geoSymbol, uniqueGeo);
     zip.file(targetZipPath, geoText);
   } else {
     zip.file(targetZipPath, bytes);
