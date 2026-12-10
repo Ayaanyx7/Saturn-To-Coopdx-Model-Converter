@@ -281,7 +281,7 @@ const lightRegex = /Lights1\s+([a-zA-Z0-9_]+)\s*=\s*gdSPDefLights1\s*\(\s*([^)]+
 let match;
 while ((match = lightRegex.exec(modelC)) !== null) {
 const name = match[1];
-const nums = match[2].split(",").map(s => parseInt(s.trim());
+const nums = match[2].split(",").map(s => parseInt(s.trim()));
 const rgb = nums.length >= 6 ? "rgb(" + nums[3] + ", " + nums[4] + ", " + nums[5] + ")" : "#888";
 detectedLights.push({
 name,
