@@ -369,6 +369,20 @@ return [
 ''
 ].join('\n');
 }
+function generateGeoHeader(geoSymbol) {
+  const guard = geoSymbol.toUpperCase() + "_HEADER_H";
+  return [
+    "#ifndef " + guard,
+    "#define " + guard,
+    "",
+    '#include "types.h"',
+    "",
+    "extern const GeoLayout " + geoSymbol + "[];",
+    "",
+    "#endif",
+    ""
+  ].join("\n");
+}
 exportBtn.addEventListener("click", async () => {
 const modName = document.getElementById("modName").value.trim() || baseFileName;
 const geoSymbol = document.getElementById("actorName").value.trim() || "mario_geo";
@@ -380,18 +394,28 @@ lightMap[detectedLights[idx].name] = sel.value;
 });
 const zip = new JSZip();
 const decoder = new TextDecoder("utf-8");
+const uniqueGeo = (geoSymbol === "mario_geo") ? (safeFolder + "_geo") : geoSymbol;
+const actorDir = safeFolder + "/actors/" + safeFolder + "/";
+
 for (const [relPath, bytes] of Object.entries(extractedFiles)) {
-const cleanRel = relPath.includes("/") ? relPath.substring(relPath.indexOf("/") + 1) : relPath;
-const targetZipPath = safeFolder + "/actors/" + baseFileName + "/" + cleanRel;
-if (cleanRel.endsWith("model.inc.c")) {
-const originalText = decoder.decode(bytes);
-const updatedText = patchModelC(originalText, lightMap);
-zip.file(targetZipPath, updatedText);
-} else {
-zip.file(targetZipPath, bytes);
+  if (relPath.endsWith(".bin") || relPath.endsWith(".raw")) continue;
+  const cleanRel = relPath.includes("/") ? relPath.substring(relPath.indexOf("/") + 1) : relPath;
+  const targetZipPath = actorDir + cleanRel;
+
+  if (cleanRel.endsWith("model.inc.c")) {
+    const originalText = decoder.decode(bytes);
+    zip.file(targetZipPath, patchModelC(originalText, lightMap));
+  } else if (cleanRel.endsWith("geo.inc.c")) {
+    const geoText = decoder.decode(bytes).replaceAll(geoSymbol, uniqueGeo);
+    zip.file(targetZipPath, geoText);
+  } else {
+    zip.file(targetZipPath, bytes);
+  }
 }
-}
-zip.file(safeFolder + "/main.lua", generateMainLua(modName, baseFileName, geoSymbol));
+
+zip.file(actorDir + "geo_header.h", generateGeoHeader(uniqueGeo));
+zip.file(safeFolder + "/main.lua", generateMainLua(modName, safeFolder, uniqueGeo));
+
 const blob = await zip.generateAsync({ type: "blob" });
 const a = document.createElement("a");
 a.href = URL.createObjectURL(blob);
