@@ -330,6 +330,25 @@ patched = patched.replaceAll("gsSPSetLights1(" + lightName + ")", "gsSPCopyLight
 }
 return patched;
 }
+    
+function patchGeoC(geoC, oldSymbol, newSymbol) {
+  let patched = geoC.replaceAll(oldSymbol, newSymbol);
+  if (!patched.includes("geo_mario_set_player_colors")) {
+    const colorAsms = [
+      "\t\tGEO_ASM(LAYER_OPAQUE + 3, geo_mario_set_player_colors),",
+      "\t\tGEO_ASM(LAYER_OPAQUE_DECAL + 3, geo_mario_set_player_colors),",
+      "\t\tGEO_ASM(LAYER_ALPHA + 3, geo_mario_set_player_colors),",
+      "\t\tGEO_ASM(LAYER_TRANSPARENT + 3, geo_mario_set_player_colors),",
+      "\t\tGEO_ASM(LAYER_TRANSPARENT_DECAL + 3, geo_mario_set_player_colors),"
+    ].join("\n");
+    patched = patched.replace(
+      /(\s*GEO_ASM\([^,]+,\s*geo_mirror_mario_backface_culling\),)/,
+      "\n" + colorAsms + "$1"
+    );
+  }
+  return patched;
+}
+
 function generateMainLua(modName, actorFolder, geoSymbol) {
 return [
 '-- name: ' + modName,
