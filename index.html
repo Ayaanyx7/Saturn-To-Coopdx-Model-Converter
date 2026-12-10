@@ -281,7 +281,7 @@ const lightRegex = /Lights1\s+([a-zA-Z0-9_]+)\s*=\s*gdSPDefLights1\s*\(\s*([^)]+
 let match;
 while ((match = lightRegex.exec(modelC)) !== null) {
 const name = match[1];
-const nums = match[2].split(",").map(s => parseInt(s.trim(), 10));
+const nums = match[2].split(",").map(s => parseInt(s.trim());
 const rgb = nums.length >= 6 ? "rgb(" + nums[3] + ", " + nums[4] + ", " + nums[5] + ")" : "#888";
 detectedLights.push({
 name,
@@ -322,22 +322,13 @@ sel.appendChild(opt);
 lightsList.appendChild(row);
 });
 }
-function patchModelC(modelC, lightMap) {
-let lines = modelC.split("\n");
+function patchModelC(modelC, lightMap) { 
+let patched = modelC;
 for (const [lightName, part] of Object.entries(lightMap)) {
 if (part === "NONE") continue;
-const tL = "&" + lightName + ".l, 1", tA = "&" + lightName + ".a, 2";
-for (let i = 0; i < lines.length - 1; i++) {
-if (lines[i].includes("gsSPLight") && lines[i + 1].includes("gsSPLight")) {
-if ((lines[i].includes(tL) && lines[i + 1].includes(tA)) || (lines[i].includes(tA) && lines[i + 1].includes(tL))) {
-const indent = lines[i].match(/^\s*/)[0];
-lines[i] = indent + "gsSPCopyLightsPlayerPart(" + part + "),";
-lines[i + 1] = "";
+patched = patched.replaceAll("gsSPSetLights1(" + lightName + ")", "gsSPCopyLightsPlayerPart(" + part + ")");
 }
-}
-}
-}
-return lines.join("\n");
+return patched;
 }
 function generateMainLua(modName, actorFolder, geoSymbol) {
 return [
